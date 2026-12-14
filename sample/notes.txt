@@ -1,0 +1,175 @@
+13/12/26
+Here is a complete, structured revision guide covering everything we discussed, tailored to your RAG Pilot app and your analogies.
+
+📚 Web & Database Security Revision Notes (RAG Pilot Edition)
+
+
+1. The Core Question: Public Anon Key vs. Service Role Key
+
+Note: In newer Supabase projects, these are also called Publishable keys (sb_publishable_...) and Secret keys (sb_secret_...).
+
+Feature	Public Anon Key (anon)	Service Role Key (service_role)
+Where it lives	Frontend (Browser / Client code)	Backend only (Server, API routes, Edge Functions)
+Visibility	Public (anyone inspecting the site can see it)	Strictly private (hidden from users)
+Database Power	Restricted by Row Level Security (RLS)	Full Admin Power (BYPASSRLS — ignores all locks)
+Society Analogy	Main gate visitor pass: Lets you enter the society compound, but you can only unlock your own flat.	Society manager's master key: Opens every single flat door in the entire building.
+
+
+Why the Service Role Key Must Never Reach the Browser
+
+1. Browsers are public: Any code or variable sent to a user's browser can be viewed in Developer Tools (Inspect Element → Network / Sources).
+2. Zero guardrails: Because it bypasses RLS, anyone who copies it can read, edit, or wipe your entire database and all users' uploaded files.
+3. Important caveat: The public anon key is only safe when RLS is enabled. If RLS is turned off on a table, even the anon key can read or modify everything in that table.
+
+2. Row Level Security (RLS) & Policies
+
+• What it is: A database security feature that locks down individual rows in a table based on who is making the request.
+• Society Analogy: Your database table is the apartment building, each row is an individual flat, and RLS is the lock on every flat door ensuring a resident can only open their own room.
+• How it works:
+	• Default Deny: The moment you enable RLS on a table, all public access is blocked until you write rules allowing specific actions.
+	• Policies: The actual rules you write for SELECT (read), INSERT (add), UPDATE (edit), and DELETE (remove). For example: "Allow a user to view file chunks only if user_id matches their logged-in ID."
+
+3. Frontend vs. Backend Architecture
+
+• Frontend (Client / Browser):
+	• Building Analogy: The paint, interior decoration, doors, and windows—everything visible to visitors.
+	• In RAG Pilot: The chat interface, file upload button, and login screen.
+	• Rule: Never put secret keys here.
+• Backend (Server):
+	• Building Analogy: The deep foundation, steel pillars, wiring, and plumbing hidden behind the walls.
+	• In RAG Pilot: Your Next.js API routes (e.g., /api/chat) or Edge Functions that process PDFs, talk to the database with admin privileges if needed, and call Gemini AI.
+	• Rule: Secret keys stay locked here.
+
+4. APIs (Application Programming Interfaces)
+
+• What it is: The messenger / waiter that takes a specific request from your app, gets the job done on another service, and returns the result.
+• Multiple APIs in RAG Pilot: Modern apps use several specialized APIs working together:
+	1. Your Own Backend API (/api/chat): The safe middleman your frontend talks to.
+	2. Database API (Supabase): Stores user accounts, file metadata, and text chunks.
+	3. AI API (Gemini): Generates embeddings (math representations of text) and writes answers based on retrieved chunks.
+• Security Note: Your GEMINI_API_KEY is just as sensitive as your Supabase Service Role key—if leaked to the browser, anyone can steal it and rack up charges on your billing account.
+
+5. Authentication (AuthN) vs. Authorization (AuthZ)
+
+• Authentication (AuthN) — "Who are you?"
+	• Verifying a user is genuine (not spam or an imposter) via email/password, OTP, or Google Login.
+	• Once verified, Supabase gives the user a temporary digital ID badge called a JWT (JSON Web Token).
+• Authorization (AuthZ) — "What are you allowed to do?"
+	• Checking permissions for what that verified user can read, edit, or delete.
+	• In Supabase, RLS handles Authorization by checking the user's JWT badge against table policies.
+
+6. Database Roles (anon, authenticated, service_role)
+
+Every request hitting your Supabase PostgreSQL database is assigned a role:
+• anon: A visitor using the public anon key who is not logged in.
+• authenticated: A user using the public anon key who is logged in (carrying a valid JWT token).
+• service_role: Your backend server using the service role key. Has the BYPASSRLS superpower to ignore all security locks.
+
+7. Environment Variables (.env) & Bundling Rules
+
+Environment variables store keys outside your main code files. Web frameworks (like Next.js) act like a smart packer when preparing code for the browser:
+• Public Variables (NEXT_PUBLIC_ prefix):
+	• Example: NEXT_PUBLIC_SUPABASE_ANON_KEY
+	• Behavior: The framework bundles this directly into the public browser JavaScript so anyone visiting the site can read it.
+• Server-Only Variables (No NEXT_PUBLIC_ prefix):
+	• Examples: SUPABASE_SERVICE_ROLE_KEY, GEMINI_API_KEY
+	• Behavior: Kept strictly on your backend server. Even if referenced on the frontend, the framework strips it out (undefined) so it never reaches the browser.
+• Git Rule: Always add .env and .env.local to your .gitignore file so your keys are never pushed to GitHub.
+
+8. Key Exposure & Credential Rotation
+
+• Key Exposure: Happens if a secret key is prefixed with NEXT_PUBLIC_ or committed to a public GitHub repository. Automated bots scan GitHub constantly and can steal exposed keys within seconds.
+• Emergency Fix (Key Rotation):
+	1. Go to your Supabase or Google AI Studio dashboard.
+	2. Click Rotate / Regenerate Key immediately to deactivate the leaked key.
+	3. Update your server's .env file (and hosting dashboard like Vercel) with the new key.
+	4. Check your database and billing logs for any unauthorized activity.
+
+🔗 How Everything Connects in RAG Pilot (End-to-End Flow)
+
+1. Login (Authentication): User logs in on the Frontend → receives a JWT badge.
+2. Question Asked: User types a question in the browser and sends it to your Backend API (/api/chat) along with their JWT badge.
+3. Fetching Chunks (Authorization + Database API): Your backend queries Supabase (using the user's session so RLS ensures only their PDF chunks are searched, or verifying their user ID on the server).
+4. Generating Answer (Gemini API): Your backend uses the hidden server variable GEMINI_API_KEY to send the retrieved chunks + question to Gemini.
+5. Response: Your backend sends only the final text answer back to the user's browser—keeping all secret keys completely hidden.
+
+
+Here is a clean, structured revision guide covering everything we discussed in this second section (HTTP, Next.js, Database Relationships, Cascading Deletes, and Vector Dimensions) so you can save and revise it easily.
+
+📚 Backend, Database & RAG Architecture Revision Notes (Part 2)
+
+
+1. HTTP Basics (How Frontend & Backend Talk)
+
+HTTP is the shared rulebook for sending requests and receiving responses over the web.
+
+HTTP Methods (Action Verbs)
+
+• GET (Read): Fetch data without changing anything (e.g., GET /api/documents). Safe to retry.
+• POST (Create / Submit): Send new data to be saved or processed (e.g., POST /api/chat with a user's question). Not idempotent—sending twice can create duplicates.
+• PUT (Full Update): Replace an entire existing record.
+• PATCH (Partial Update): Update only specific fields of an existing record (e.g., renaming a file).
+• DELETE (Remove): Erase a record (e.g., DELETE /api/documents/123).
+
+HTTP Status Codes (Reply Signals)
+
+• Success (2xx):
+	• 200 OK: Request succeeded, returns data.
+	• 201 Created: New resource saved successfully.
+	• 204 No Content: Action succeeded (usually DELETE), and the server sends back an empty body (do not call res.json() on a 204).
+• Client Errors (4xx — Browser/User mistake):
+	• 400 Bad Request: Broken syntax (e.g., malformed JSON missing a closing }).
+	• 401 Unauthorized: Not logged in ("Show me your ID badge" — missing/expired token).
+	• 403 Forbidden: Logged in, but blocked by permissions/RLS ("I see your ID, you can't enter this room").
+	• 404 Not Found: URL or resource doesn't exist.
+	• 422 Unprocessable Entity: Valid JSON syntax, but fails validation rules (e.g., temperature: -5).
+	• 429 Too Many Requests: Hit rate limit; check the Retry-After header to see how long to wait.
+• Server Errors (5xx — Backend mistake):
+	• 500 Internal Server Error: Your server code crashed.
+	• 502 Bad Gateway: Upstream service (like Gemini/Supabase) sent back a broken/invalid response.
+	• 504 Gateway Timeout: Upstream service took too long and timed out.
+
+REST & JSON
+
+• JSON (The Package): Standardized { "key": "value" } format used to pack request inputs and response outputs. Always include the header Content-Type: application/json and serialize with JSON.stringify().
+• REST (The Contract): Designing clean API rules before writing functions:
+	• Use plural nouns in URLs (/api/documents, /api/documents/123), never verbs (/api/deleteDocument).
+	• Let the HTTP method be the verb.
+	• Use ? query parameters for filtering/pagination (/api/documents?limit=10), not resource IDs.
+
+2. Next.js App Router Architecture
+
+• Folder = URL: Inside app/, folders define routes.
+• page.js (The Photo): Renders the unique UI for a specific route (app/chat/page.js → /chat).
+• layout.js (The Frame): Reusable wrapper UI (navbar, sidebar) shared across multiple pages without reloading.
+• Server Components (Default): Run strictly on the backend server. Can access secret keys (GEMINI_API_KEY) and query databases directly, but cannot handle onClick or useState.
+• Client Components ("use client"): Run in the browser. Handle buttons, forms, and state, but can only access NEXT_PUBLIC_ variables.
+• API Routes (app/api/.../route.js): Backend-only endpoints exporting GET, POST, DELETE functions that receive and return JSON safely.
+
+3. Relational Database Design (Parent & Child Tables)
+
+Instead of repeating user/file info in every row, relational databases split data into linked tables:
+• Primary Key (id): Unique, non-null ID badge for every row in a table (e.g., UUID).
+• Foreign Key (user_id, document_id): Column in a child table pointing to the Primary Key of a parent table.
+• One-to-Many (1:N): 1 User → Many Documents; 1 Document → Many Chunks. Rule: The Foreign Key always lives on the "Many" (child) side.
+• Many-to-Many (M:N) & Junction Tables: When both sides can link to multiple items (e.g., 1 Student joins many Classes, 1 Class has many Students; or Users sharing Folders), create a 3rd bridge/junction table in the middle (e.g., enrollments or folder_members) holding Foreign Keys to both tables.
+
+4. Referential Integrity & Cascading Deletes
+
+Referential Integrity prevents "orphan" rows (a chunk pointing to a document_id that doesn't exist). When a parent row is deleted, Foreign Key rules decide what happens to child rows:
+
+Rule	Behavior	Best Use Case
+ON DELETE CASCADE	Domino effect: Deletes parent and all linked child rows automatically.	Chunks belonging to a deleted PDF (users → documents → chunks).
+ON DELETE RESTRICT	Blocks deletion: Throws an error until child rows are removed manually.	Protecting audit logs or unpaid invoices from accidental deletion.
+ON DELETE SET NULL	Unlinks: Deletes parent, keeps child rows, sets their Foreign Key to NULL.	Keeping anonymous analytics/logs after a user deletes their account.
+
+
+5. Vector Dimensions & Embedding Models
+
+• Why sizes must match: An embedding model converts text into a fixed-length list of numbers (e.g., 768 or 3072). A pgvector column like vector(768) allocates exact slots for 768 numbers—inserting a different length fails immediately and breaks similarity math.
+• How to change column dimensions in SQL:sql
+TRUNCATE TABLE chunks; -- Clear old mismatched vectors
+DROP INDEX IF EXISTS chunks_embedding_idx;
+ALTER TABLE chunks ALTER COLUMN embedding TYPE vector(3072);
+Use code with caution.
+• Gemini MRL Shortcut: Newer Gemini embedding models support outputDimensionality: 768, letting you keep an existing vector(768) table (and HNSW index, which caps at 2,000 dimensions) without altering your database schema.
