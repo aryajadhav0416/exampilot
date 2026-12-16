@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { createClient } from "../../../../lib/supabase/server";
 import { chunkText } from "../../../../lib/chunk";
 import { embedText } from "../../../../lib/embed";
 
@@ -13,13 +13,13 @@ const EMBED_BATCH_SIZE = 5;
 
 export async function POST(request: Request) {
   try {
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-    if (!supabaseUrl || !supabaseKey) {
-      return NextResponse.json(
-        { error: "Supabase environment variables are missing." },
-        { status: 500 }
-      );
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     const formData = await request.formData();
@@ -63,8 +63,6 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
-
-    const supabase = createClient(supabaseUrl, supabaseKey);
 
     const { data: doc, error: docError } = await supabase
       .from("documents")
