@@ -78,7 +78,41 @@ export async function POST(request: Request) {
     }
 
     const { question } = parsedReq.data;
-    const queryEmbedding = await embedText(question);
+    let queryEmbedding: number[];
+
+    if (process.env.USE_FASTAPI_EMBED === "true") {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+
+      if (!session?.access_token) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      }
+
+      const backendUrl = (
+        process.env.BACKEND_URL || "http://localhost:8000"
+      ).replace(/\/$/, "");
+
+      const embedRes = await fetch(`${backendUrl}/embed`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ texts: [question] }),
+      });
+
+      const embedData = await embedRes.json();
+      if (!embedRes.ok) {
+        return NextResponse.json(
+          { error: embedData.detail ?? "Failed to embed question." },
+          { status: embedRes.status }
+        );
+      }
+      queryEmbedding = embedData.embeddings?.[0] ?? [];
+    } else {
+      queryEmbedding = await embedText(question);
+    }
 
     const { data, error: rpcError } = await supabase.rpc("match_chunks", {
       query_embedding: queryEmbedding,

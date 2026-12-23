@@ -154,19 +154,60 @@ export async function POST(request: Request) {
     }[] = [];
 
     // Embed in small batches to respect Gemini API rate limits
-    for (let i = 0; i < chunks.length; i += EMBED_BATCH_SIZE) {
-      const batch = chunks.slice(i, i + EMBED_BATCH_SIZE);
-      const embeddings = await Promise.all(
-        batch.map((content) => embedText(content))
-      );
+    if (process.env.USE_FASTAPI_EMBED === "true") {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
 
-      for (let j = 0; j < batch.length; j++) {
+      if (!session?.access_token) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      }
+
+      const backendUrl = (
+        process.env.BACKEND_URL || "http://localhost:8000"
+      ).replace(/\/$/, "");
+
+      const embedRes = await fetch(`${backendUrl}/embed`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ texts: chunks }),
+      });
+
+      const embedData = await embedRes.json();
+      if (!embedRes.ok) {
+        return NextResponse.json(
+          { error: embedData.detail ?? "Failed to embed chunks." },
+          { status: embedRes.status }
+        );
+      }
+
+      const embeddings: number[][] = embedData.embeddings ?? [];
+      for (let j = 0; j < chunks.length; j++) {
         chunkRows.push({
           document_id: doc.id,
-          content: batch[j],
-          chunk_index: i + j,
+          content: chunks[j],
+          chunk_index: j,
           embedding: embeddings[j],
         });
+      }
+    } else {
+      for (let i = 0; i < chunks.length; i += EMBED_BATCH_SIZE) {
+        const batch = chunks.slice(i, i + EMBED_BATCH_SIZE);
+        const embeddings = await Promise.all(
+          batch.map((content) => embedText(content))
+        );
+
+        for (let j = 0; j < batch.length; j++) {
+          chunkRows.push({
+            document_id: doc.id,
+            content: batch[j],
+            chunk_index: i + j,
+            embedding: embeddings[j],
+          });
+        }
       }
     }
 

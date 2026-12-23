@@ -6,7 +6,7 @@ from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
 from pydantic import BaseModel, Field, model_validator
 
 from app.chunking import chunk_text
-
+from app.embed import embed_texts
 load_dotenv()
 
 MAX_FILE_BYTES = 5 * 1024 * 1024  # 5 MB
@@ -116,3 +116,24 @@ def chunk_endpoint(
     )
     return {"chunks": chunks, "count": len(chunks)}
 
+class EmbedRequest(BaseModel):
+    texts: list[str] = Field(..., min_length=1,max_length=100)
+
+    @model_validator(mode="after")
+    def validate_texts(self):
+        if any(not text.strip() for text in self.texts):
+            raise ValueError("Texts cannot contain blank items.")
+        return self
+
+
+@app.post("/embed")
+async def embed_endpoint(
+    body: EmbedRequest,
+    _token: str = Depends(verify_supabase_token),
+):
+    embeddings, dimensions = await embed_texts(body.texts)
+
+    return {
+        "embeddings": embeddings,
+        "dimensions": dimensions,
+    }
