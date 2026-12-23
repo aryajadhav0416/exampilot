@@ -51,11 +51,45 @@ export async function POST(request: Request) {
       );
     }
 
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const { extractText } = await import("unpdf");
-    // mergePages: true returns a single combined string instead of string[]
-    const { text } = await extractText(bytes, { mergePages: true });
-    const cleaned = text.trim();
+    let cleaned = "";
+    if (process.env.USE_FASTAPI_EXTRACT === "true") {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+
+      if (!session?.access_token) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      }
+
+      const backendUrl = (
+        process.env.BACKEND_URL || "http://localhost:8000"
+      ).replace(/\/$/, "");
+      const extractForm = new FormData();
+      extractForm.append("file", file);
+
+      const extractRes = await fetch(`${backendUrl}/extract`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: extractForm,
+      });
+
+      const extractData = await extractRes.json();
+      if (!extractRes.ok) {
+        return NextResponse.json(
+          { error: extractData.detail ?? "Failed to extract PDF text." },
+          { status: extractRes.status }
+        );
+      }
+      cleaned = String(extractData.text ?? "").trim();
+    } else {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const { extractText } = await import("unpdf");
+      // mergePages: true returns a single combined string instead of string[]
+      const { text } = await extractText(bytes, { mergePages: true });
+      cleaned = text.trim();
+    }
 
     if (!cleaned) {
       return NextResponse.json(
