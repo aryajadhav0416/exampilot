@@ -3,6 +3,9 @@ import fitz
 import httpx
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
+from pydantic import BaseModel, Field, model_validator
+
+from app.chunking import chunk_text
 
 load_dotenv()
 
@@ -87,4 +90,29 @@ async def extract_pdf(
         )
 
     return {"text": text, "characters": len(text), "pages": pages}
+
+
+class ChunkRequest(BaseModel):
+    text: str
+    chunk_size_words: int = Field(default=200, ge=50, le=1000)
+    overlap_words: int = Field(default=40, ge=0)
+
+    @model_validator(mode="after")
+    def check_overlap(self):
+        if self.overlap_words >= self.chunk_size_words:
+            raise ValueError("overlap_words must be less than chunk_size_words.")
+        return self
+
+
+@app.post("/chunk")
+def chunk_endpoint(
+    body: ChunkRequest,
+    _token: str = Depends(verify_supabase_token),
+):
+    chunks = chunk_text(
+        body.text,
+        chunk_size_words=body.chunk_size_words,
+        overlap_words=body.overlap_words,
+    )
+    return {"chunks": chunks, "count": len(chunks)}
 

@@ -112,7 +112,40 @@ export async function POST(request: Request) {
       );
     }
 
-    const chunks = chunkText(cleaned);
+    let chunks: string[] = [];
+    if (process.env.USE_FASTAPI_CHUNK === "true") {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+
+      if (!session?.access_token) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      }
+
+      const backendUrl = (
+        process.env.BACKEND_URL || "http://localhost:8000"
+      ).replace(/\/$/, "");
+
+      const chunkRes = await fetch(`${backendUrl}/chunk`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ text: cleaned }),
+      });
+
+      const chunkData = await chunkRes.json();
+      if (!chunkRes.ok) {
+        return NextResponse.json(
+          { error: chunkData.detail ?? "Failed to chunk text." },
+          { status: chunkRes.status }
+        );
+      }
+      chunks = chunkData.chunks ?? [];
+    } else {
+      chunks = chunkText(cleaned);
+    }
     const chunkRows: {
       document_id: string;
       content: string;
