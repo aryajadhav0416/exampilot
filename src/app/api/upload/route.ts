@@ -51,6 +51,44 @@ export async function POST(request: Request) {
       );
     }
 
+    if (process.env.USE_FASTAPI_INGEST === "true") {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+
+      if (!session?.access_token) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      }
+
+      const backendUrl = (
+        process.env.BACKEND_URL || "http://localhost:8000"
+      ).replace(/\/$/, "");
+      const ingestForm = new FormData();
+      ingestForm.append("file", file);
+
+      const ingestRes = await fetch(`${backendUrl}/ingest`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: ingestForm,
+      });
+
+      const ingestData = await ingestRes.json();
+      if (!ingestRes.ok) {
+        return NextResponse.json(
+          { error: ingestData.detail ?? "Failed to ingest PDF." },
+          { status: ingestRes.status }
+        );
+      }
+
+      return NextResponse.json({
+        documentId: ingestData.document_id,
+        chunksSaved: ingestData.chunks_saved,
+        characterCount: ingestData.characters,
+      });
+    }
+
     let cleaned = "";
     if (process.env.USE_FASTAPI_EXTRACT === "true") {
       const {

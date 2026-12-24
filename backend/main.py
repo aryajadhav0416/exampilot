@@ -53,11 +53,8 @@ def health():
     return {"status": "ok"}
 
 
-@app.post("/extract")
-async def extract_pdf(
-    file: UploadFile = File(...),
-    _token: str = Depends(verify_supabase_token),
-):
+async def _extract_pdf_text(file: UploadFile) -> tuple[str, int]:
+    """Validate an uploaded PDF (max 5 MB) and return (text, page_count)."""
     is_pdf = file.content_type == "application/pdf" or (
         file.filename is not None and file.filename.lower().endswith(".pdf")
     )
@@ -89,6 +86,15 @@ async def extract_pdf(
             detail="No text found in this PDF. Please upload a text-based PDF.",
         )
 
+    return text, pages
+
+
+@app.post("/extract")
+async def extract_pdf(
+    file: UploadFile = File(...),
+    _token: str = Depends(verify_supabase_token),
+):
+    text, pages = await _extract_pdf_text(file)
     return {"text": text, "characters": len(text), "pages": pages}
 
 
@@ -136,4 +142,93 @@ async def embed_endpoint(
     return {
         "embeddings": embeddings,
         "dimensions": dimensions,
+    }
+
+
+CHUNK_INSERT_BATCH_SIZE = 50
+
+
+@app.post("/ingest")
+async def ingest_pdf(
+    file: UploadFile = File(...),
+    token: str = Depends(verify_supabase_token),
+):
+    supabase_url = os.getenv("SUPABASE_URL")
+    supabase_anon_key = os.getenv("SUPABASE_ANON_KEY")
+    if not supabase_url or not supabase_anon_key:
+        raise HTTPException(
+            status_code=500, detail="Supabase environment variables are missing."
+        )
+
+    text, _pages = await _extract_pdf_text(file)
+    chunks = chunk_text(text)
+
+    rest_base = f"{supabase_url.rstrip('/')}/rest/v1"
+    headers = {
+        "apikey": supabase_anon_key,
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+    }
+
+    async with httpx.AsyncClient() as client:
+        # Insert document row; user_id is filled by auth.uid() column default
+        doc_res = await client.post(
+            f"{rest_base}/documents",
+            headers={**headers, "Prefer": "return=representation"},
+            json={"title": file.filename or "Untitled"},
+            timeout=10.0,
+        )
+        if doc_res.status_code not in (200, 201) or not doc_res.json():
+            raise HTTPException(
+                status_code=500, detail="Failed to save document record."
+            )
+
+        document_id = doc_res.json()[0]["id"]
+
+        try:
+            embeddings, _dims = await embed_texts(chunks)
+            chunk_rows = [
+                {
+                    "document_id": document_id,
+                    "content": chunk,
+                    "chunk_index": idx,
+                    "embedding": embedding,
+                }
+                for idx, (chunk, embedding) in enumerate(zip(chunks, embeddings))
+            ]
+
+            for i in range(0, len(chunk_rows), CHUNK_INSERT_BATCH_SIZE):
+                batch = chunk_rows[i : i + CHUNK_INSERT_BATCH_SIZE]
+                chunk_res = await client.post(
+                    f"{rest_base}/chunks",
+                    headers=headers,
+                    json=batch,
+                    timeout=15.0,
+                )
+                if chunk_res.status_code not in (200, 201):
+                    raise HTTPException(
+                        status_code=500, detail="Failed to save document chunks."
+                    )
+        except HTTPException:
+            # Clean up the document row; ON DELETE CASCADE removes any chunks
+            await client.delete(
+                f"{rest_base}/documents?id=eq.{document_id}",
+                headers=headers,
+                timeout=10.0,
+            )
+            raise
+        except Exception:
+            await client.delete(
+                f"{rest_base}/documents?id=eq.{document_id}",
+                headers=headers,
+                timeout=10.0,
+            )
+            raise HTTPException(
+                status_code=500, detail="Failed to process document chunks."
+            )
+
+    return {
+        "document_id": document_id,
+        "chunks_saved": len(chunks),
+        "characters": len(text),
     }
