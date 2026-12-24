@@ -3,8 +3,9 @@ import fitz
 import httpx
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.ask import answer_question, match_chunks
 from app.chunking import chunk_text
 from app.embed import embed_texts
 load_dotenv()
@@ -13,7 +14,13 @@ MAX_FILE_BYTES = 5 * 1024 * 1024  # 5 MB
 
 app = FastAPI()
 
+import logging
 
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(levelname)s: %(name)s: %(message)s",
+    force=True
+)
 async def verify_supabase_token(
     authorization: str | None = Header(default=None),
 ) -> str:
@@ -232,3 +239,33 @@ async def ingest_pdf(
         "chunks_saved": len(chunks),
         "characters": len(text),
     }
+
+
+class AskRequest(BaseModel):
+    question: str = Field(..., min_length=1,max_length=1000)
+
+    @field_validator("question")
+    @classmethod
+    def check_non_empty(cls, value: str) -> str:
+        trimmed = value.strip()
+        if not trimmed:
+            raise ValueError("Question cannot be blank.")
+        return trimmed
+
+
+@app.post("/search")
+async def search_endpoint(
+    body: AskRequest,
+    token: str = Depends(verify_supabase_token),
+):
+    embeddings, _dims = await embed_texts([body.question])
+    chunks = await match_chunks(embeddings[0], token, match_count=4)
+    return {"chunks": chunks}
+
+
+@app.post("/ask")
+async def ask_endpoint(
+    body: AskRequest,
+    token: str = Depends(verify_supabase_token),
+):
+    return await answer_question(body.question, token)
