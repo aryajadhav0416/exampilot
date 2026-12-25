@@ -23,17 +23,11 @@ function parseView(param: string | null): View {
 export default function DashboardClient({ userEmail }: { userEmail: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [activeView, setActiveView] = useState<View>(() =>
-    parseView(searchParams.get("view"))
-  );
+  const activeView = parseView(searchParams.get("view"));
 
   const [notes, setNotes] = useState<NoteItem[]>([]);
   const [notesLoading, setNotesLoading] = useState(true);
   const [notesError, setNotesError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setActiveView(parseView(searchParams.get("view")));
-  }, [searchParams]);
 
   const refreshNotes = useCallback(async () => {
     setNotesLoading(true);
@@ -54,11 +48,14 @@ export default function DashboardClient({ userEmail }: { userEmail: string }) {
   }, []);
 
   useEffect(() => {
-    refreshNotes();
+    const timer = setTimeout(() => {
+      void refreshNotes();
+    }, 0);
+
+    return () => clearTimeout(timer);
   }, [refreshNotes]);
 
   function switchView(view: View) {
-    setActiveView(view);
     router.replace(`/dashboard?view=${view}`);
   }
 
@@ -81,11 +78,10 @@ export default function DashboardClient({ userEmail }: { userEmail: string }) {
               key={item.id}
               type="button"
               onClick={() => switchView(item.id)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
-                activeView === item.id
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium ${activeView === item.id
                   ? "bg-indigo-600 text-white"
                   : "bg-white text-slate-700 border border-slate-200"
-              }`}
+                }`}
             >
               {item.label}
             </button>
@@ -105,11 +101,10 @@ export default function DashboardClient({ userEmail }: { userEmail: string }) {
                 key={item.id}
                 type="button"
                 onClick={() => switchView(item.id)}
-                className={`block w-full rounded-lg px-3 py-2 text-left text-sm ${
-                  activeView === item.id
+                className={`block w-full rounded-lg px-3 py-2 text-left text-sm ${activeView === item.id
                     ? "bg-indigo-50 font-medium text-indigo-700"
                     : "text-slate-700 hover:bg-slate-100"
-                }`}
+                  }`}
               >
                 {item.label}
               </button>

@@ -8,34 +8,58 @@ ExamPilot is a study assistant where you upload your own text-based PDF notes, a
 
 ## Architecture
 
-1. **Auth:** Email and password sign-up/login via Supabase Auth (`@supabase/ssr`), with user sessions stored in cookies.
-2. **Upload & Indexing:** Uploaded text-based PDFs (max 5 MB) are parsed with `unpdf`, split into overlapping word chunks (`lib/chunk.ts`), embedded with Gemini `gemini-embedding-001` (`768` dimensions), and stored in Supabase (`documents` and `chunks` tables with `pgvector`).
-3. **Retrieval:** Incoming questions are embedded and matched against your chunks using `match_chunks` (cosine distance `<=>`). If the top similarity score is below `0.68`, ExamPilot returns `{ covered: false }` without calling the LLM.
-4. **Grounded Answer:** Otherwise, the top chunks are sent to Gemini (`gemini-3.5-flash-lite`) with strict JSON output validated by `zod`, returning the answer and the source chunk texts.
+```text
+Browser (Next.js App Router)
+   │  Supabase Auth (cookies / access token)
+   ▼
+Next.js API Routes (/api/upload, /api/ask, /api/documents)
+   │  Forwards user access token
+   ▼
+FastAPI Backend (exampilot/backend)
+   ├── POST /ingest  ──► PyMuPDF extract ─► word chunker ─► Gemini embed ─► Supabase PostgREST
+   └── POST /ask     ──► Gemini embed ─► Supabase match_chunks ─► threshold check (0.68) ─► Gemini LLM
+```
+
+## Tech Stack
+
+- **Frontend:** Next.js (App Router), TypeScript, Tailwind CSS, `@supabase/ssr`, `zod`, `vitest`
+- **Backend:** Python, FastAPI, Uvicorn, PyMuPDF, `httpx`, `pydantic`, `pytest`
+- **Database & Auth:** Supabase (Postgres, `pgvector`, Row Level Security, Auth)
+- **AI:** Google Gemini API (`gemini-embedding-001` at 768 dimensions, `gemini-3.5-flash-lite`)
 
 ## Setup Instructions
 
-1. **Install dependencies:**
-   ```bash
-   npm install
-   ```
-2. **Configure environment variables:**
-   Create `.env.local` in `exampilot/`:
-   ```env
-   NEXT_PUBLIC_SUPABASE_URL=your_supabase_project_url
-   NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
-   GEMINI_API_KEY=your_gemini_api_key
-   ```
-3. **Run Supabase migrations:**
-   Execute the SQL files in `supabase/migrations/` in order in the Supabase SQL Editor.
-4. **Run locally:**
-   ```bash
-   npm run dev
-   ```
-5. **Run tests:**
-   ```bash
-   npx vitest run
-   ```
+### 1. Supabase
+1. Create a Supabase project and run the SQL migrations in `exampilot/supabase/migrations/` in order in the SQL Editor.
+2. Enable Email/Password auth and configure your Site URL and Redirect URLs.
+
+### 2. Backend (`exampilot/backend/`)
+```bash
+cd exampilot/backend
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+# Fill SUPABASE_URL, SUPABASE_ANON_KEY, GEMINI_API_KEY in .env
+uvicorn main:app --reload --port 8000
+```
+
+### 3. Frontend (`exampilot/`)
+```bash
+cd exampilot
+npm install
+# Create .env.local with NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY, BACKEND_URL=http://localhost:8000
+npm run dev
+```
+
+## Evaluation
+
+Retrieval is evaluated against `eval/questions.json` using `exampilot/backend/scripts/eval.py` with baseline targets in `eval/baseline.json` (`top1: 0.85`, `top3: 0.90`).
+
+```bash
+cd exampilot/backend
+.venv/bin/python scripts/eval.py
+```
 
 ## Known Limitations
 
