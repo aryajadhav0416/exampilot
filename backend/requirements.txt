@@ -1,8 +1,7 @@
-fastapi
-uvicorn
-python-multipart
-pymupdf
-httpx
-python-dotenv
-pytest
-
+fastapi==0.168.4
+httpx==0.29.0
+pydantic==2.14.4
+pymupdf==2.3
+python-dotenv==1.2.4
+python-multipart==0.0.37
+uvicorn==0.58.0

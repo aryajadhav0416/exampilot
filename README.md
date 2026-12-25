@@ -38,7 +38,8 @@ FastAPI Backend (exampilot/backend)
 cd exampilot/backend
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt   # development & tests
+# For production: pip install -r requirements.txt
 cp .env.example .env
 # Fill SUPABASE_URL, SUPABASE_ANON_KEY, GEMINI_API_KEY in .env
 uvicorn main:app --reload --port 8000
